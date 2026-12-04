@@ -35,6 +35,8 @@ window.FM_CONFIG = {
      not. Nothing may assume a weekday for it; the suite checks it against `seasonStart`.
 
      DATE HISTORY, newest first. One line each, nothing dropped.
+       2026-12-03  due 12/8 -> 12/15, start 12/15 -> 12/22. Joe postponed it himself (12/2 hub
+                   chat).
        2026-11-17  due 11/29 -> 12/8. LOCKED by Joe: the categories and the movie picks now
                    share one date, and picks.html began showing it the same day, having
                    never shown a date at all. seasonStart unchanged. First deadline that is
@@ -47,7 +49,7 @@ window.FM_CONFIG = {
        2026-11-12  due 11/1 -> 11/15. The original 11/1 deadline had passed with nobody
                    having submitted anything, because the link had not gone out yet.
   ------------------------------------------------------------------------------------- */
-  due: "2026-12-08",
+  due: "2026-12-15",
   themesPerPerson: 2,
 
   /* Birthday movie nights are worked out from these.
@@ -62,7 +64,7 @@ window.FM_CONFIG = {
   // Moves WITH `due` when shift_dates.py pushes a week, and keeps its weekday by
   // construction. The history for both dates is the one log above; it settles what the
   // records had carried as "most likely" since Joe's note of 2026-11-10.
-  seasonStart: "2026-12-15",
+  seasonStart: "2026-12-22",
   movieNight: 2,
   weeks: 70,
   birthdays: { Joe: [10, 16], Juli: [10, 13], Miriam: [2, 3], Kathy: [3, 29] }
