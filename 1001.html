@@ -152,15 +152,15 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
 
   <section class="card">
     <p class="step">The English books</p>
-    <h2>Every English edition, oldest first</h2>
-    <p class="hint">Tap a year to see that book's films, which ones we have watched, and what it
+    <h2 id="edh">Every English edition, oldest first</h2>
+    <p class="hint" id="edhint">Tap a year to see that book's films, which ones we have watched, and what it
       added and dropped compared with the year before.</p>
     <label class="switch"><input type="checkbox" id="hideun"> Hide books that are not confirmed</label>
     <div class="counts" id="eds"></div>
     <ul class="books" id="books"></ul>
   </section>
 
-  <section class="card">
+  <section class="card" id="foreigncard">
     <p class="step">Bonus</p>
     <h2>Editions from other countries</h2>
     <p class="hint">Some swap English films for their own country's. Tap a language to open it.</p>
@@ -261,14 +261,66 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
   } else {
     var p = FM.k1001Progress();
     var B = FM.k1001Books();
-    $("fig").appendChild(document.createTextNode(String(p.on)));
-    $("fig").appendChild(el("span", "of", "  of " + num(p.total)));
 
-    // "Never dropped" means in EVERY CONFIRMED edition (agreed 11/23): the later books are only
-    // likely, so "every printing" would claim more than anyone knows.
+    // 🔀 TEMPORARY US-ONLY VIEW. Joe, Sun 12/6/2026, relayed by the 1001 movies chat: show ONLY
+    // these nine official US editions until he has checked the books in hand. EN-2024 is left
+    // out on purpose. NOTHING is deleted: every other edition is still in thousand.js, and the
+    // search page is untouched. TO SHOW EVERY EDITION AGAIN, change the next line to:
+    //     var US_ONLY = null;
+    var US_ONLY = ["EN-2003", "EN-2005", "EN-2008", "EN-2011", "EN-2013", "EN-2015",
+                   "EN-2017", "EN-2019", "EN-2021"];
+    var books = B.english;
+    if (US_ONLY) {
+      // A copy, never the shared lib.js objects. "Compared with" means the US book before it,
+      // because the year before may be a hidden UK update.
+      books = [];
+      B.english.forEach(function (b) {
+        if (US_ONLY.indexOf(b.code) < 0) return;
+        var c = {}, k;
+        for (k in b) c[k] = b[k];
+        var prev = books.length ? books[books.length - 1] : null;
+        c.prev = prev ? prev.code : null;
+        c.added = []; c.dropped = [];
+        if (prev) {
+          var was = new Set(prev.films), now = new Set(b.films);
+          c.added = b.films.filter(function (f) { return !was.has(f); });
+          c.dropped = prev.films.filter(function (f) { return !now.has(f); });
+        }
+        books.push(c);
+      });
+    }
+
+    var figOn = p.on, figTotal = p.total;
     var everyAll = 0, everyOurs = 0;
-    (FM.K1001.films || []).forEach(function (f) { if (FM.k1001EveryConfirmed(f)) everyAll++; });
-    B.seenFilm.forEach(function (m, f) { if (FM.k1001EveryConfirmed(f)) everyOurs++; });
+    if (US_ONLY) {
+      // Every film in any of the shown books, and how many of those we have watched.
+      var union = new Set();
+      books.forEach(function (b) { b.films.forEach(function (f) { union.add(f); }); });
+      figTotal = union.size; figOn = 0;
+      union.forEach(function (f) { if (B.seenFilm.has(f)) figOn++; });
+      // "Every confirmed edition", among the shown books only.
+      var conf = books.filter(function (b) { return b.s === "confirmed"; });
+      if (conf.length) {
+        conf[0].films.forEach(function (f) {
+          var inAll = conf.every(function (b) { return b.films.indexOf(f) >= 0; });
+          if (!inAll) return;
+          everyAll++;
+          if (B.seenFilm.has(f)) everyOurs++;
+        });
+      }
+      $("edh").textContent = "The official US editions, oldest first";
+      $("edhint").textContent = "For now this page shows only the " + books.length
+        + " official US editions. Tap a year to see that book's films, which ones we have "
+        + "watched, and what it added and dropped compared with the US edition before it.";
+      $("foreigncard").hidden = true;
+    } else {
+      // "Never dropped" means in EVERY CONFIRMED edition (agreed 11/23): the later books are only
+      // likely, so "every printing" would claim more than anyone knows.
+      (FM.K1001.films || []).forEach(function (f) { if (FM.k1001EveryConfirmed(f)) everyAll++; });
+      B.seenFilm.forEach(function (m, f) { if (FM.k1001EveryConfirmed(f)) everyOurs++; });
+    }
+    $("fig").appendChild(document.createTextNode(String(figOn)));
+    $("fig").appendChild(el("span", "of", "  of " + num(figTotal)));
 
     // One sentence, not two pills (Joe's phone check 11/23). The 1,221 pill is gone because the
     // headline already says it.
@@ -279,7 +331,11 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
     ev.appendChild(el("b", null, num(everyAll)));
     ev.appendChild(document.createTextNode(" films in every confirmed edition."));
     $("pills").appendChild(ev);
-    $("note").textContent = "The big number counts every film in the "
+    $("note").textContent = US_ONLY
+      ? "The big number counts every film in the " + books.length + " official US editions shown "
+        + "below, whatever their label. A film we have seen that was only ever in another book "
+        + "is not in it."
+      : "The big number counts every film in the "
       + (FM.K1001.meta.usEditions || 0) + " US editions, whatever their label. A film we have "
       + "seen that was only ever in a foreign book is not in it.";
 
@@ -297,10 +353,12 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
     function drawSummary() {
       var box = $("eds"); box.textContent = "";
       var c = { confirmed: 0, likely: 0, pending: 0 };
-      (FM.K1001.meta.editions || []).forEach(function (e) { if (c[e.s] !== undefined) c[e.s]++; });
+      var counted = US_ONLY ? books : (FM.K1001.meta.editions || []);
+      counted.forEach(function (e) { if (c[e.s] !== undefined) c[e.s]++; });
       var total = el("span", "pill");
-      total.appendChild(el("b", null, num((FM.K1001.meta.editions || []).length)));
-      total.appendChild(document.createTextNode(" editions catalogued in all"));
+      total.appendChild(el("b", null, num(counted.length)));
+      total.appendChild(document.createTextNode(US_ONLY ? " US editions shown"
+        : " editions catalogued in all"));
       box.appendChild(total);
       ["confirmed", "likely", "pending"].forEach(function (s) {
         var x = el("span", "pill");
@@ -375,7 +433,7 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
       var hide = $("hideun").checked;
       var ul = $("books"); ul.textContent = "";
       var shown = 0;
-      B.english.forEach(function (b) {
+      books.forEach(function (b) {
         if (hide && b.s !== "confirmed") return;
         shown++;
         var li = el("li");
