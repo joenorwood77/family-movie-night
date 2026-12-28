@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Season Awards</title>
-<meta name="description" content="The Razzie works itself out, you rank the Best Picture shortlist, and the Sleeper is drawn from four nominations.">
+<meta name="description" content="The Razzie works itself out, you rank the Best Picture shortlist, and the Sleeper goes to a matching pick or a draw.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
@@ -55,6 +55,8 @@ button:disabled{opacity:.5; cursor:default}
 .trophy .sub{color:var(--ink-soft); font-size:.9rem; margin:5px 0 0}
 .num{font-family:Fraunces,Georgia,serif; font-weight:700; font-size:2rem; line-height:1;
   color:var(--accent)}
+
+#razzie .step,#bpshort .step,#bpresult .step,#sleeper .step{margin-top:18px}
 
 ol.pick,ul.plain{list-style:none; margin:12px 0 0; padding:0}
 ol.pick li,ul.plain li{
@@ -113,7 +115,8 @@ footer a{color:var(--accent)}
   <p class="kicker">Family Movie Night</p>
   <h1>Season awards</h1>
   <p class="lede">Three awards. The Razzie works itself out from the ratings, Best Picture is
-    ranked and scored on points, and the Sleeper comes down to a draw.</p>
+    ranked and scored on points, and the Sleeper goes to the film two of us pick, or to a
+    draw.</p>
   <nav class="fm-nav" id="topnav"></nav>
 </header>
 
@@ -132,14 +135,16 @@ footer a{color:var(--accent)}
 
 <section class="card">
   <h2>Razzie</h2>
-  <p class="rule">The movie with our lowest average as a group.</p>
+  <p class="rule">The movie with our lowest average as a group. If films tie for lowest,
+    one of them is drawn at random. We never vote on it.</p>
   <div id="razzie"></div>
 </section>
 
 <section class="card">
   <h2>Best Picture</h2>
   <p class="rule">Every film we all rated 5. Then we each rank them, and the film ranked best
-    scores the most points.</p>
+    scores the most points. If first place ties, we vote again on just the top 3. If that ties
+    too, we draw.</p>
   <div id="bpwarn"></div>
   <div id="bpshort"></div>
   <div id="bpmine"></div>
@@ -149,7 +154,8 @@ footer a{color:var(--accent)}
 <section class="card">
   <h2>Sleeper</h2>
   <p class="rule">We each nominate the film that surprised us and most exceeded our
-    expectations. Then one of the nominations is drawn.</p>
+    expectations. If two or more of us pick the same film, it wins automatically. If not, one is
+    drawn from our picks. If it splits 2 and 2, one of those two is drawn.</p>
   <div id="sleeper"></div>
 </section>
 
@@ -196,7 +202,7 @@ footer a{color:var(--accent)}
   var CFG = window.FM_CONFIG || {};
   var $ = FM.$, el = FM.el;
 
-  var state = { person: "", season: "4", ranking: [], server: null, off: false };
+  var state = { person: "", season: "4", ranking: [], again: [], server: null, off: false };
 
   try {
     var saved = localStorage.getItem("fm.awards.person");
@@ -233,6 +239,67 @@ footer a{color:var(--accent)}
     if (ev.key === "Escape" && !$("scrim").hidden) closeModal();
   });
 
+  /* ---------- draws: the server does every one, once, and keeps it ---------- */
+  /** False until the live server knows the 2026-12-28 rules. An older one would still draw the
+   *  Sleeper from all four picks, so the page must not ask it to. */
+  function serverReady() {
+    return !!(state.server && state.server.ok && state.server.rules >= 2);
+  }
+  function drawFor(award) {
+    return (serverReady() && state.server.draws && state.server.draws[award]) || null;
+  }
+  function filmIn(films, d) {
+    var key = FM.filmKey(d.title, d.year);
+    return films.filter(function (m) { return FM.filmKey(m.t, m.y) === key; })[0] || null;
+  }
+  function named(f) {
+    var t = f.t || f.title, y = f.y || f.year;
+    return t + (y ? " (" + y + ")" : "");
+  }
+  function trophy(m, extra) {
+    var box = el("div", "trophy withposter");
+    box.appendChild(FM.poster(m, "lg"));
+    var txt = el("div");
+    txt.appendChild(el("p", "big", named(m)));
+    txt.appendChild(el("p", "sub", "Picked by " + m.p + "." + (extra ? " " + extra : "")));
+    box.appendChild(txt);
+    return box;
+  }
+  function undoButton(host, award) {
+    var un = el("button", "small", "Undo the draw");
+    un.onclick = function () { askUndraw(award); };
+    host.appendChild(el("div", "row2")).appendChild(un);
+  }
+  function drawnNote(host, award, d) {
+    host.appendChild(el("p", "hint", "Drawn" + (d.by ? " by " + d.by : "")
+      + (d.at ? " on " + new Date(d.at).toLocaleDateString() : "") + ". On the record: "
+      + d.note));
+    undoButton(host, award);
+  }
+  function drawButton(host, award, label, films) {
+    if (!state.server || !state.server.ok) return;
+    if (!serverReady()) {
+      host.appendChild(el("p", "hint", "Drawing is not switched on yet. Joe has one setup step "
+        + "left."));
+      return;
+    }
+    var b = el("button", "primary", label);
+    b.onclick = function () {
+      openModal(label + " now?", function (body) {
+        body.appendChild(el("p", null, "One of these is picked at random: "
+          + films.map(named).join(", ") + "."));
+        body.appendChild(el("p", null, "This happens ONCE. The result is kept, along with the "
+          + "list it was drawn from, and it cannot be rolled again unless somebody deliberately "
+          + "undoes it."));
+      }, function () {
+        post({ act: "draw", award: award, items: films.map(function (f) {
+          return { title: f.t || f.title, year: f.y || f.year };
+        }) }, "Drawn.");
+      }, "Yes, draw it");
+    };
+    host.appendChild(el("div", "row2")).appendChild(b);
+  }
+
   /* ---------- the Razzie: computed, nobody votes ---------- */
   function drawRazzie() {
     var host = $("razzie");
@@ -242,18 +309,28 @@ footer a{color:var(--accent)}
       host.appendChild(el("p", "hint", "No rated films in this season yet."));
       return;
     }
-    rz.films.forEach(function (m) {
-      var box = el("div", "trophy withposter");
-      box.appendChild(FM.poster(m, "lg"));
-      var txt = el("div");
-      txt.appendChild(el("p", "big", m.t + (m.y ? " (" + m.y + ")" : "")));
-      txt.appendChild(el("p", "sub", "Picked by " + m.p + ". Group average "
-        + rz.avg.toFixed(2) + "."));
-      box.appendChild(txt);
-      host.appendChild(box);
-    });
-    if (rz.films.length > 1) {
-      host.appendChild(el("p", "hint", "A tie, so the group decides between them."));
+    var tied = rz.films.length > 1;
+    var drawn = tied ? drawFor("razzie") : null;
+    // A draw only stands for the tie it was drawn from. If a rating changed since, say so.
+    var winner = drawn && drawn.of === rz.films.length ? filmIn(rz.films, drawn) : null;
+    var avgText = "Group average " + rz.avg.toFixed(2) + ".";
+    if (!tied || winner) {
+      host.appendChild(trophy(winner || rz.films[0], avgText));
+      if (winner) drawnNote(host, "razzie", drawn);
+    } else {
+      host.appendChild(el("p", "step", rz.films.length + " films tie for lowest"));
+      rz.films.forEach(function (m) { host.appendChild(trophy(m, avgText)); });
+      var left = shortlist().pending;
+      if (drawn) {
+        host.appendChild(el("p", "hint", "The ratings have changed since the Razzie was drawn, so "
+          + "that draw no longer counts. Undo it, then draw again."));
+        undoButton(host, "razzie");
+      } else if (left) {
+        host.appendChild(el("p", "hint", "One of these will be drawn at random once every film "
+          + "this season has been rated. " + left + " still to go."));
+      } else {
+        drawButton(host, "razzie", "Draw the Razzie", rz.films);
+      }
     }
     if (rz.runnersUp.length) {
       var t = el("table", "pts");
@@ -304,48 +381,93 @@ footer a{color:var(--accent)}
     }
 
     host.appendChild(el("p", "step", "The shortlist: " + sl.films.length + " films"));
-    var tip = el("p", "hint", "Tap them in order, best first. Tap again to take one back off.");
-    host.appendChild(tip);
+    // Once all four rankings of THIS shortlist are in, the points are showing and nothing can be
+    // changed, so the list stops being something to tap.
+    var settled = fullVote(sl).complete;
+    $("bpmine").innerHTML = "";
+    rankList(host, sl.films, state.ranking, settled, saveDraft);
+    if (!settled) {
+      sendRow($("bpmine"), sl.films, state.ranking, "Send my ranking",
+        function () { sendRanking(sl.films, state.ranking, "rank"); });
+    }
+    drawBPResult(sl);
+  }
 
+  /** A saved ranking, minus anything no longer on this list. A leftover from an older shortlist
+   *  would otherwise make the count come out wrong, and the ranking could never be sent. */
+  function onList(ranking, films) {
+    var keys = films.map(function (m) { return FM.filmKey(m.t, m.y); });
+    return ranking.filter(function (k) { return keys.indexOf(k) > -1; });
+  }
+
+  /** The tap-in-order list. The full vote and the second vote both use it. */
+  function rankList(host, films, ranking, locked, onSave) {
+    if (!locked) {
+      host.appendChild(el("p", "hint", "Tap them in order, best first. Tap again to take one "
+        + "back off."));
+    }
     var ol = el("ol", "pick");
-    sl.films.forEach(function (m) {
+    var order = onList(ranking, films);
+    films.forEach(function (m) {
       var key = FM.filmKey(m.t, m.y);
-      var at = state.ranking.indexOf(key);
+      var at = order.indexOf(key);
       var li = el("li", at > -1 ? "chosen" : null);
       li.appendChild(el("span", "rank", at > -1 ? String(at + 1) : "-"));
       li.appendChild(FM.poster(m, "sm"));
       var t = el("div", "t");
-      t.appendChild(el("b", null, m.t + (m.y ? " (" + m.y + ")" : "")));
+      t.appendChild(el("b", null, named(m)));
       t.appendChild(el("span", null, "picked by " + m.p));
       li.appendChild(t);
-      li.onclick = function () {
-        var i = state.ranking.indexOf(key);
-        if (i > -1) state.ranking.splice(i, 1);
-        else state.ranking.push(key);
-        saveDraft();
-        drawBP();
-      };
+      if (!locked) {
+        li.onclick = function () {
+          var i = ranking.indexOf(key);
+          if (i > -1) ranking.splice(i, 1);
+          else ranking.push(key);
+          onSave();
+          drawBP();
+        };
+      }
       ol.appendChild(li);
     });
     host.appendChild(ol);
+  }
 
-    var mine = $("bpmine");
-    mine.innerHTML = "";
-    var done = state.ranking.length === sl.films.length;
+  function sendRow(host, films, ranking, label, onSend) {
+    var n = onList(ranking, films).length;
+    var done = n === films.length;
     var row = el("div", "row2");
     var go = el("button", done ? "primary" : null,
-      done ? "Send my ranking" : "Ranked " + state.ranking.length + " of " + sl.films.length);
+      done ? label : "Ranked " + n + " of " + films.length);
     go.disabled = !done;
-    go.onclick = function () { sendRanking(sl); };
+    go.onclick = onSend;
     row.appendChild(go);
-    if (state.ranking.length) {
+    if (ranking.length) {
       var clear = el("button", "small", "Start over");
-      clear.onclick = function () { state.ranking = []; saveDraft(); drawBP(); };
+      clear.onclick = function () { ranking.length = 0; saveDraft(); drawBP(); };
       row.appendChild(clear);
     }
-    mine.appendChild(row);
+    host.appendChild(row);
+  }
 
-    drawBPResult(sl);
+  function countVotes(by, films) {
+    var ballots = {};
+    Object.keys(by || {}).forEach(function (p) {
+      ballots[p] = (by[p] || []).map(function (r) { return FM.filmKey(r.title, r.year); });
+    });
+    return FM.borda(ballots, films);
+  }
+  function fullVote(sl) {
+    var srv = state.server;
+    return countVotes(srv && srv.ok && srv.bpRevealed ? srv.bp : {}, sl.films);
+  }
+
+  function whoIsIn(host, done, yes, no) {
+    var chips = el("div", "chips");
+    FM.PEOPLE.forEach(function (p) {
+      var inYet = (done || []).indexOf(p) > -1;
+      chips.appendChild(el("span", "chip " + (inYet ? "in" : "out"), p + (inYet ? yes : no)));
+    });
+    host.appendChild(chips);
   }
 
   function drawBPResult(sl) {
@@ -354,57 +476,42 @@ footer a{color:var(--accent)}
     var srv = state.server;
     if (!srv || !srv.ok) return;
 
-    var chips = el("div", "chips");
-    FM.PEOPLE.forEach(function (p) {
-      var inYet = (srv.bpDone || []).indexOf(p) > -1;
-      chips.appendChild(el("span", "chip " + (inYet ? "in" : "out"),
-        p + (inYet ? " has ranked" : " has not ranked")));
-    });
-    host.appendChild(chips);
+    whoIsIn(host, srv.bpDone, " has ranked", " has not ranked");
 
     if (!srv.bpRevealed) {
       host.appendChild(el("p", "hint", "The points stay hidden until all four rankings are in."));
       return;
     }
 
-    var ballots = {};
-    Object.keys(srv.bp || {}).forEach(function (p) {
-      ballots[p] = (srv.bp[p] || []).map(function (r) { return FM.filmKey(r.title, r.year); });
-    });
-    var res = FM.borda(ballots, sl.films);
-
+    var res = fullVote(sl);
     if (res.stale.length) {
       var w = el("div", "banner warn");
       w.appendChild(el("strong", null, res.stale.join(" and ")
         + (res.stale.length > 1 ? " have " : " has ")
         + "a ranking from an older shortlist, so it is not counted."));
       w.appendChild(document.createTextNode(" The shortlist changed after they ranked. They need "
-        + "to rank again."));
+        + "to rank again before there is a winner."));
       host.appendChild(w);
     }
 
-    res.winners.forEach(function (m) {
-      var box = el("div", "trophy withposter");
-      box.appendChild(FM.poster(m, "lg"));
-      var txt = el("div");
-      txt.appendChild(el("p", "big", m.t + (m.y ? " (" + m.y + ")" : "")));
-      txt.appendChild(el("p", "sub", "Picked by " + m.p));
-      box.appendChild(txt);
-      host.appendChild(box);
-    });
-    if (res.winners.length > 1) {
-      host.appendChild(el("p", "hint", "A tie on points, so the group decides between them."));
-    }
+    var again = FM.revoteFilms(res);
+    if (again.length) drawSecondVote(host, res, again);
+    else if (res.complete) host.appendChild(trophy(res.winners[0]));
 
+    host.appendChild(el("p", "step", again.length ? "The first vote" : "The points"));
+    pointsTable(host, res, sl.films.length);
+  }
+
+  function pointsTable(host, res, n) {
     var t = el("table", "pts");
     var hd = el("tr");
     ["Film", "Points", "Firsts"].forEach(function (h) { hd.appendChild(el("th", null, h)); });
     t.appendChild(el("thead", null)).appendChild(hd);
     var tb = el("tbody");
-    res.table.forEach(function (r, i) {
-      var tr = el("tr", i === 0 ? "win" : null);
+    res.table.forEach(function (r) {
+      var tr = el("tr", res.complete && res.winners.indexOf(r.film) > -1 ? "win" : null);
       var td = el("td");
-      td.appendChild(el("b", null, r.film.t + (r.film.y ? " (" + r.film.y + ")" : "")));
+      td.appendChild(el("b", null, named(r.film)));
       var bar = el("div", "bar");
       var fill = el("i");
       fill.style.width = Math.round(100 * r.points / Math.max(1, res.maxPoints)) + "%";
@@ -417,16 +524,58 @@ footer a{color:var(--accent)}
     });
     t.appendChild(tb);
     host.appendChild(t);
-    host.appendChild(el("p", "hint", "Top of the shortlist is worth " + sl.films.length
+    host.appendChild(el("p", "hint", "First place is worth " + n
       + " points from each of us, down to 1 for last. The most any film could score is "
       + res.maxPoints + "."));
   }
 
-  function sendRanking(sl) {
+  /** First place tied, so we vote again on the top films only, and draw if that ties too. */
+  function drawSecondVote(host, res, again) {
+    var srv = state.server;
+    var b = el("div", "banner warn");
+    b.appendChild(el("strong", null, res.winners.map(named).join(" and ")
+      + " tied for first."));
+    b.appendChild(document.createTextNode(" So we vote once more, ranking only the top "
+      + again.length + "."));
+    host.appendChild(b);
+    if (!serverReady()) {
+      host.appendChild(el("p", "hint", "The second vote is not switched on yet. Joe has one setup "
+        + "step left."));
+      return;
+    }
+
+    whoIsIn(host, srv.bp2Done, " has voted again", " has not voted again");
+    if (!srv.bp2Revealed) {
+      rankList(host, again, state.again, false, saveDraft);
+      sendRow(host, again, state.again, "Send my second vote",
+        function () { sendRanking(again, state.again, "rerank"); });
+      host.appendChild(el("p", "hint", "These points stay hidden too, until all four are in."));
+      return;
+    }
+
+    var second = countVotes(srv.bp2, again);
+    if (second.winners.length === 1) {
+      host.appendChild(trophy(second.winners[0], "Won the second vote."));
+    } else {
+      var d = drawFor("bp"), won = d && filmIn(second.winners, d);
+      if (won) {
+        host.appendChild(trophy(won, "Drawn after two ties."));
+        drawnNote(host, "bp", d);
+      } else {
+        host.appendChild(el("p", "hint", second.winners.map(named).join(" and ")
+          + " tied again, so one of them is drawn."));
+        drawButton(host, "bp", "Draw Best Picture", second.winners);
+      }
+    }
+    host.appendChild(el("p", "step", "The second vote"));
+    pointsTable(host, second, again.length);
+  }
+
+  function sendRanking(films, ranking, act) {
     if (!state.person) { say("warn", "Tap your name at the top first."); return; }
     var byKey = {};
-    sl.films.forEach(function (m) { byKey[FM.filmKey(m.t, m.y)] = m; });
-    var items = state.ranking.map(function (k, i) {
+    films.forEach(function (m) { byKey[FM.filmKey(m.t, m.y)] = m; });
+    var items = onList(ranking, films).map(function (k, i) {
       var m = byKey[k];
       return { title: m.t, year: m.y, rank: i + 1 };
     });
@@ -434,10 +583,10 @@ footer a{color:var(--accent)}
       b.appendChild(el("p", null, "Your top three: "
         + items.slice(0, 3).map(function (x) { return x.rank + ". " + x.title; }).join(", ")
         + (items.length > 3 ? ", and " + (items.length - 3) + " more." : ".")));
-      b.appendChild(el("p", null, "You can send a new ranking any time before the points are "
-        + "worked out. The old one is replaced."));
+      b.appendChild(el("p", null, "You can send a new ranking until all four of us are in. The "
+        + "old one is replaced. After that the points show, and it is locked."));
     }, function () {
-      post({ act: "rank", items: items }, "Your ranking is in.");
+      post({ act: act, items: items }, "Your ranking is in.");
     }, "Yes, send it");
   }
 
@@ -450,32 +599,22 @@ footer a{color:var(--accent)}
     var films = FM.seasonFilms(state.season).slice();
     films.sort(function (a, b) { return a.t.localeCompare(b.t); });
 
-    if (srv && srv.ok) {
-      var chips = el("div", "chips");
-      FM.PEOPLE.forEach(function (p) {
-        var inYet = (srv.nomDone || []).indexOf(p) > -1;
-        chips.appendChild(el("span", "chip " + (inYet ? "in" : "out"),
-          p + (inYet ? " has nominated" : " has not nominated")));
-      });
-      host.appendChild(chips);
-    }
+    if (srv && srv.ok) whoIsIn(host, srv.nomDone, " has nominated", " has not nominated");
 
-    // The result, if it has been drawn. Shown first, because once it exists it is the answer.
-    if (srv && srv.ok && srv.draw) {
+    // The result, if there is one. Shown first, because once it exists it is the answer.
+    var d = drawFor("sleeper");
+    if (d) {
       var box = el("div", "trophy");
-      box.appendChild(el("p", "big", srv.draw.title
-        + (srv.draw.year ? " (" + srv.draw.year + ")" : "")));
-      box.appendChild(el("p", "sub", "Drawn" + (srv.draw.by ? " by " + srv.draw.by : "")
-        + (srv.draw.at ? " on " + new Date(srv.draw.at).toLocaleDateString() : "")));
+      box.appendChild(el("p", "big", named(d)));
+      box.appendChild(el("p", "sub", d.auto ? "Won automatically, because we matched."
+        : "Won the draw."));
       host.appendChild(box);
-      if (srv.draw.note) {
-        host.appendChild(el("p", "hint", "On the record: " + srv.draw.note));
+      if (d.auto) {
+        host.appendChild(el("p", "hint", "On the record: " + d.note));
+        undoButton(host, "sleeper");
+      } else {
+        drawnNote(host, "sleeper", d);
       }
-      host.appendChild(el("p", "hint", "The draw happens once and is kept, so it cannot be "
-        + "rolled again until somebody deliberately undoes it."));
-      var un = el("button", "small", "Undo the draw");
-      un.onclick = askUndraw;
-      host.appendChild(el("div", "row2")).appendChild(un);
       return;
     }
 
@@ -503,7 +642,7 @@ footer a{color:var(--accent)}
       if (!m) return;
       openModal("Nominate " + m.t + "?", function (b) {
         b.appendChild(el("p", null, "This is your one nomination for the Sleeper. You can "
-          + "change it until the draw happens."));
+          + "change it until all four are in and it is settled."));
       }, function () {
         post({ act: "nominate", title: m.t, year: m.y }, "Nominated " + m.t + ".");
       }, "Yes, nominate it");
@@ -516,7 +655,7 @@ footer a{color:var(--accent)}
     // The draw, once all four are in.
     if (srv.nomDone.length !== FM.PEOPLE.length) {
       var left = FM.PEOPLE.filter(function (p) { return srv.nomDone.indexOf(p) === -1; });
-      host.appendChild(el("p", "hint", "The draw can happen once all four of us have nominated. "
+      host.appendChild(el("p", "hint", "This is settled once all four of us have nominated. "
         + "Still waiting on " + left.join(" and ") + "."));
       return;
     }
@@ -528,9 +667,9 @@ footer a{color:var(--accent)}
       var n = srv.nominations[p];
       noms[p] = { key: FM.filmKey(n.title, n.year), title: n.title, year: n.year };
     });
-    var tk = FM.sleeperTickets(noms, false);
+    var tk = FM.sleeperPool(noms);
 
-    host.appendChild(el("p", "step", "In the draw"));
+    host.appendChild(el("p", "step", tk.auto ? "We matched" : "In the draw"));
     var t = el("table", "pts");
     var hd = el("tr");
     ["Film", "Nominated by", "Chance"].forEach(function (h) { hd.appendChild(el("th", null, h)); });
@@ -538,39 +677,38 @@ footer a{color:var(--accent)}
     var tb = el("tbody");
     tk.films.forEach(function (f) {
       var tr = el("tr");
-      tr.appendChild(el("td", null, f.title + (f.year ? " (" + f.year + ")" : "")));
+      tr.appendChild(el("td", null, named(f)));
       tr.appendChild(el("td", null, f.who.join(", ")));
-      tr.appendChild(el("td", "n", Math.round(f.chance * 100) + "%"));
+      tr.appendChild(el("td", "n", tk.auto && f.chance ? "Wins" : Math.round(f.chance * 100) + "%"));
       tb.appendChild(tr);
     });
     t.appendChild(tb);
     host.appendChild(t);
-    if (tk.films.length < FM.PEOPLE.length) {
-      host.appendChild(el("p", "hint", "A film nominated by two of us holds two of the four "
-        + "tickets, so it has double the chance rather than winning outright."));
-    }
 
-    var drow = el("div", "row2");
-    var db = el("button", "primary", "Draw the Sleeper");
-    db.onclick = function () {
-      openModal("Draw the Sleeper now?", function (b) {
-        b.appendChild(el("p", null, "One of the four nominations is picked at random."));
-        b.appendChild(el("p", null, "This happens ONCE. The result is kept, along with the list "
-          + "it was drawn from, and it cannot be rolled again unless somebody deliberately "
-          + "undoes it."));
-      }, function () {
-        post({ act: "draw" }, "Drawn.");
-      }, "Yes, draw it");
-    };
-    drow.appendChild(db);
-    host.appendChild(drow);
+    if (!tk.auto) {
+      if (tk.pool[0].who.length > 1) {
+        host.appendChild(el("p", "hint", "We split 2 and 2, so one of those two is drawn."));
+      }
+      drawButton(host, "sleeper", "Draw the Sleeper", tk.pool);
+      return;
+    }
+    // Normally the fourth nomination records this by itself. It is only still open here if
+    // somebody undid it, so there is a way to lock it back in.
+    host.appendChild(el("p", "hint", named(tk.pool[0]) + " was picked by "
+      + tk.pool[0].who.join(" and ") + ", so it wins automatically."));
+    if (serverReady()) {
+      var lock = el("button", "primary", "Lock it in");
+      lock.onclick = function () { post({ act: "draw", award: "sleeper" }, "Locked in."); };
+      host.appendChild(el("div", "row2")).appendChild(lock);
+    }
   }
 
-  function askUndraw() {
+  function askUndraw(award) {
+    var label = { sleeper: "Sleeper result", razzie: "Razzie draw", bp: "Best Picture draw" };
     // The field is held by reference rather than looked up by id, so there is no id in the
     // script that does not exist in the markup. check_awards_page.py asserts that.
     var field = null;
-    openModal("Undo the Sleeper draw?", function (b) {
+    openModal("Undo the " + label[award] + "?", function (b) {
       b.appendChild(el("p", null, "This is here to fix a mistake, not to re-roll a result "
         + "somebody did not like."));
       b.appendChild(el("p", null, "Type DRAW to confirm."));
@@ -581,7 +719,7 @@ footer a{color:var(--accent)}
       b.appendChild(field);
     }, function () {
       var word = (field && field.value) || "";
-      post({ act: "undraw", confirm: word.trim().toUpperCase() }, "The draw was undone.");
+      post({ act: "undraw", award: award, confirm: word.trim().toUpperCase() }, "Undone.");
     }, "Undo it");
   }
 
@@ -687,22 +825,31 @@ footer a{color:var(--accent)}
         if (mine && mine.length && !state.ranking.length) {
           state.ranking = mine.map(function (r) { return FM.filmKey(r.title, r.year); });
         }
+        var second = (d.bp2 || {})[state.person];
+        if (second && second.length && !state.again.length) {
+          state.again = second.map(function (r) { return FM.filmKey(r.title, r.year); });
+        }
         redraw();
       })
       .catch(function () { /* the computed Razzie and shortlist still show */ });
   }
 
   /* ---------- a local draft, so a long ranking is never lost ---------- */
-  function draftKey() { return "fm.awards.rank." + state.season + "." + state.person; }
+  function draftKey(which) {
+    return "fm.awards." + which + "." + state.season + "." + state.person;
+  }
   function saveDraft() {
-    try { localStorage.setItem(draftKey(), JSON.stringify(state.ranking)); } catch (e) {}
+    try {
+      localStorage.setItem(draftKey("rank"), JSON.stringify(state.ranking));
+      localStorage.setItem(draftKey("again"), JSON.stringify(state.again));
+    } catch (e) {}
+  }
+  function readDraft(which) {
+    try { return JSON.parse(localStorage.getItem(draftKey(which))) || []; } catch (e) { return []; }
   }
   function loadDraft() {
-    state.ranking = [];
-    try {
-      var raw = localStorage.getItem(draftKey());
-      if (raw) state.ranking = JSON.parse(raw) || [];
-    } catch (e) { state.ranking = []; }
+    state.ranking = readDraft("rank");
+    state.again = readDraft("again");
   }
 
   function redraw() {

@@ -53,6 +53,8 @@ h1,h2,h3{font-family:Fraunces,Georgia,"Times New Roman",serif; font-weight:700;
 .switch input{width:22px; height:22px; accent-color:var(--accent)}
 
 /* One row per English book. A row is a button, so it looks and acts tappable. */
+h3.bgroup{font-size:1.05rem; margin:22px 0 0; padding-top:14px;
+  border-top:2px solid var(--line-strong)}
 ul.books{list-style:none; margin:12px 0 0; padding:0; display:grid; gap:8px}
 ul.books button{
   width:100%; text-align:left; font:inherit; color:var(--ink); cursor:pointer;
@@ -157,7 +159,7 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
       added and dropped compared with the year before.</p>
     <label class="switch"><input type="checkbox" id="hideun"> Hide books that are not confirmed</label>
     <div class="counts" id="eds"></div>
-    <ul class="books" id="books"></ul>
+    <div id="books"></div>
   </section>
 
   <section class="card" id="foreigncard">
@@ -230,8 +232,16 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
   }
   var ADJ = { Australia: "Australian", UK: "UK", US: "US", Canada: "Canadian" };
 
+  /** Joe has gone through this US book page by page. Set by scripts/publish_edition.py only. */
+  function checkedOn(b) {
+    var p = String(b.ck || "").split("-");
+    return p.length === 3 ? new Date(+p[0], p[1] - 1, +p[2]).toLocaleDateString(undefined,
+      { month: "long", day: "numeric", year: "numeric" }) : "";
+  }
+
   /** "1,003 films" only when somebody counted them in the book itself. Otherwise say so. */
   function totalText(b) {
+    if (b.ck) return num(b.ft) + " films, checked page by page in the US book";
     var by = provedBy({ pr: b.pr });
     if (b.ft) return num(b.ft) + " films, counted from "
       + (by ? "its " + (ADJ[by] || by) + " printing" : "the book");
@@ -366,6 +376,13 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
         x.appendChild(document.createTextNode(" " + FM.STATUS_WORD[s].toLowerCase()));
         box.appendChild(x);
       });
+      if (US_ONLY) {
+        var k = el("span", "pill");
+        k.appendChild(el("b", null, num(books.filter(function (b) { return b.ck; }).length)));
+        k.appendChild(document.createTextNode(" of " + num(books.length)
+          + " checked page by page"));
+        box.appendChild(k);
+      }
     }
 
     function filmList(list, mark) {
@@ -388,7 +405,7 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
 
     function detail(b) {
       var d = el("div", "detail");
-      d.appendChild(el("p", null, totalText(b) + "."));
+      d.appendChild(el("p", null, totalText(b) + (b.ck ? ", finished " + checkedOn(b) : "") + "."));
       var warn = caution(b.fl);
       if (warn) d.appendChild(el("p", "caution", warn));
       var pl = printings(b.pr);
@@ -431,9 +448,30 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
 
     function drawBooks() {
       var hide = $("hideun").checked;
-      var ul = $("books"); ul.textContent = "";
+      var box = $("books"); box.textContent = "";
+      // Two groups, never mixed: books gone through page by page, and books that are not yet.
+      var groups = [
+        { done: true, h: "Checked page by page",
+          p: "Joe has gone through the US book itself, page by page, and our list matches it." },
+        { done: false, h: "Not checked yet",
+          p: "Joe is still working through these, so their film lists could change." }
+      ];
+      groups.forEach(function (g) {
+        var list = books.filter(function (b) { return !!b.ck === g.done; });
+        box.appendChild(el("h3", "bgroup", g.h + " (" + num(list.length) + ")"));
+        if (!list.length) {
+          box.appendChild(el("p", "hint", g.done ? "None yet." : "None left. Every book is checked."));
+          return;
+        }
+        box.appendChild(el("p", "hint", g.p));
+        box.appendChild(drawGroup(list, hide));
+      });
+    }
+
+    function drawGroup(list, hide) {
+      var ul = el("ul", "books");
       var shown = 0;
-      books.forEach(function (b) {
+      list.forEach(function (b) {
         if (hide && b.s !== "confirmed") return;
         shown++;
         var li = el("li");
@@ -466,7 +504,8 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
         if (open === b.code) li.appendChild(detail(b));
         ul.appendChild(li);
       });
-      if (!shown) ul.appendChild(el("li", "hint", "No English book is confirmed yet."));
+      if (!shown) ul.appendChild(el("li", "hint", "None of these is confirmed yet."));
+      return ul;
     }
 
     /* ---- bonus: other countries ---- */

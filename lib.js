@@ -1084,6 +1084,15 @@ window.FM = (function () {
        SLEEPER     *"each nominate which movie surprised and most exceeded our expectations.
                    Then we randomly choose one of those 4."*
 
+     THE TIE RULES, settled by Joe 2026-12-28. These replaced the Sleeper's "extra chance" and
+     the Razzie's "the group decides":
+       BEST PICTURE  a tie for first is voted on again, ranking only the top 3 from the full
+                     vote. If that ties too, a drawing.
+       RAZZIE        exact ties go to a random drawing, never a vote.
+       SLEEPER       two or more matching picks win automatically. A 2 and 2 split is a drawing
+                     between those two. Four different picks is a drawing among all four.
+     The server does every draw and locks it (saveAward in Code.gs). Nothing here is random.
+
      ✅ VERIFIED AGAINST SEASON 1, whose winners are known from Miriam's Movie Awards sheet:
         the Razzie rule picks The Jazz Singer, the single lowest average of 104 films at 1.375,
         and The Green Mile sits in the Best Picture shortlist with all four at 5. Both match.
@@ -1115,7 +1124,7 @@ window.FM = (function () {
   }
 
   /** The Razzie: lowest group average in the season. Ties are returned as ties, never broken by
-   *  picking the first one, because a tie is a real result the group should settle itself. */
+   *  picking the first one. The page offers a drawing between them, which the server performs. */
   function razzie(season) {
     var rated = seasonFilms(season).filter(function (m) { return scoresOf(m).length; });
     if (!rated.length) return null;
@@ -1124,9 +1133,9 @@ window.FM = (function () {
     var low = scored[0].avg;
     return {
       avg: low,
-      films: scored.filter(function (x) { return x.avg === low; })
+      films: scored.filter(function (x) { return x.avg - low < 1e-9; })
                    .map(function (x) { return x.film; }),
-      runnersUp: scored.slice(1, 6).filter(function (x) { return x.avg > low; })
+      runnersUp: scored.slice(1, 6).filter(function (x) { return x.avg - low >= 1e-9; })
     };
   }
 
@@ -1201,49 +1210,47 @@ window.FM = (function () {
   }
 
   /**
-   * The Sleeper. Each person nominates one film; one nomination is then drawn.
-   *
-   * ⚠️ JOE ASKED FOR A DECISION HERE: *"If a movie is nominated by 2+, then we needed to decide
-   *    if it auto wins or if it just gets extra chance of winning."* The default below is EXTRA
-   *    CHANCE, because it is what his own sentence already describes - *"we randomly choose one
-   *    of those 4"* draws from four nominations, so a film nominated twice simply holds two of
-   *    the four tickets. It keeps the draw he likes and still rewards agreement, and if all four
-   *    name the same film it wins outright by arithmetic. Switch `autoWin` to true for the other
-   *    rule; everything else is unchanged.
+   * The films a tied Best Picture is voted on again with: the top 3 from the full vote. Empty
+   * unless all four ballots counted and first place is tied. A film level on points with third
+   * place is kept in, because leaving it out would be breaking a tie by alphabet.
+   * 🛑 countBallots() in Code.gs does the same sum, and check_awards_server.py compares them.
    */
-  function sleeperTickets(nominations, autoWin) {
-    var tickets = [];
+  function revoteFilms(result) {
+    if (!result.complete || result.winners.length < 2) return [];
+    var cut = result.table[Math.min(3, result.table.length) - 1].points;
+    return result.table.filter(function (r) { return r.points >= cut; })
+                       .map(function (r) { return r.film; });
+  }
+
+  /**
+   * The Sleeper. Each person nominates one film. The film (or films) with the most picks are
+   * `pool`: one film with two or more picks has won outright (`auto`), and anything else is a
+   * drawing between the films in the pool, all with the same chance.
+   */
+  function sleeperPool(nominations) {
+    var byFilm = {}, order = [], count = 0;
     Object.keys(nominations || {}).forEach(function (person) {
       var n = nominations[person];
-      if (n && n.key) tickets.push({ person: person, key: n.key, title: n.title, year: n.year });
+      if (!n || !n.key) return;
+      count++;
+      if (!byFilm[n.key]) {
+        byFilm[n.key] = { key: n.key, title: n.title, year: n.year, who: [] };
+        order.push(n.key);
+      }
+      byFilm[n.key].who.push(person);
     });
-    var byFilm = {};
-    tickets.forEach(function (t) {
-      byFilm[t.key] = byFilm[t.key] || { key: t.key, title: t.title, year: t.year, who: [] };
-      byFilm[t.key].who.push(t.person);
-    });
-    var films = Object.keys(byFilm).map(function (k) { return byFilm[k]; });
+    var films = order.map(function (k) { return byFilm[k]; });
     films.sort(function (a, b) { return b.who.length - a.who.length; });
-
     var most = films.length ? films[0].who.length : 0;
-    var auto = (autoWin && most > 1)
-      ? films.filter(function (f) { return f.who.length === most; })
-      : [];
-
+    var pool = films.filter(function (f) { return f.who.length === most; });
+    films.forEach(function (f) {
+      f.chance = f.who.length === most ? 1 / pool.length : 0;
+    });
     return {
-      tickets: tickets,
-      films: films.map(function (f) {
-        return {
-          key: f.key, title: f.title, year: f.year, who: f.who,
-          tickets: autoWin ? (f.who.length === most ? 1 : 0) : f.who.length,
-          chance: autoWin
-            ? (f.who.length === most ? 1 / Math.max(1, auto.length) : 0)
-            : f.who.length / Math.max(1, tickets.length)
-        };
-      }),
-      autoWin: !!autoWin,
-      autoWinners: auto,
-      ready: tickets.length === PEOPLE.length
+      films: films,
+      pool: pool,
+      auto: most > 1 && pool.length === 1,
+      ready: count === PEOPLE.length
     };
   }
 
@@ -1905,7 +1912,7 @@ window.FM = (function () {
         });
       }
       return { code: code, y: e.y, l: e.l, t: e.t, s: e.s, n: e.n || films.length,
-               ft: e.ft || null, pr: e.pr || "", fl: e.fl || "", films: films, seen: seen,
+               ft: e.ft || null, pr: e.pr || "", fl: e.fl || "", ck: e.ck || "", films: films, seen: seen,
                prev: i > 0 ? eng[i - 1] : null, added: added, dropped: dropped };
     });
 
@@ -2352,7 +2359,7 @@ window.FM = (function () {
     razzie: razzie, bestPictureShortlist: bestPictureShortlist, borda: borda,
     randomizeSeason: randomizeSeason, rngFrom: rngFrom, shuffled: shuffled,
     hub: hub, topnav: topnav, HUB: HUB, seasonStats: seasonStats, seasonList: seasonList,
-    sleeperTickets: sleeperTickets, filmKey: filmKey, avgOf: avgOf, seasonFilms: seasonFilms,
+    sleeperPool: sleeperPool, revoteFilms: revoteFilms, filmKey: filmKey, avgOf: avgOf, seasonFilms: seasonFilms,
     nearestNight: nearestNight, birthdayNights: birthdayNights,
     birthdaysFor: birthdaysFor, niceDate: niceDate,
     longDay: longDay, dueText: dueText, startText: startText,

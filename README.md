@@ -24,12 +24,14 @@ end-of-season awards.
 
 - **Best Picture.** Every film all four of us rated 5 makes the shortlist. We each rank the whole
   shortlist, first place scoring as many points as there are films and last place scoring 1.
-  Most points wins.
+  Most points wins. If first place ties, we vote again ranking only the top 3. If that ties too,
+  one of the tied films is drawn.
 - **Razzie.** The lowest group average of the season. Nobody votes; it is worked out from the
-  ratings.
-- **Sleeper.** We each nominate the film that most exceeded our expectations, then one of the
-  four nominations is drawn at random. The draw happens once and is recorded with the full list
-  it drew from.
+  ratings. If films tie for lowest, one of them is drawn at random.
+- **Sleeper.** We each nominate the film that most exceeded our expectations. If two or more of us
+  pick the same film, it wins automatically. A 2 and 2 split is drawn between those two films, and
+  four different picks are drawn between all four. Every draw happens once and is recorded with
+  the full list it drew from.
 
 ## Our ratings are published here, on purpose
 
