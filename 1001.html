@@ -453,7 +453,7 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
       var groups = [
         { done: true, h: "Checked page by page",
           p: "Joe has gone through the US book itself, page by page, and our list matches it." },
-        { done: false, h: "Not checked yet",
+        { done: false, h: "Not yet checked",
           p: "Joe is still working through these, so their film lists could change." }
       ];
       groups.forEach(function (g) {
@@ -484,9 +484,11 @@ details.lang > summary .cnt{font-weight:400; color:var(--ink-soft); font-size:.9
         btn.appendChild(badge(b.s));
         // On the card itself, not only after a tap (Joe's phone check 11/23: he looked at the
         // 2026 card and could not see it).
-        if (caution(b.fl)) {
-          btn.appendChild(el("span", "bcaution", "Our list for this book may be missing a few films."));
-        }
+        // "Not yet checked" is Joe's wording, 1/2/2027, for any book he has not finished.
+        var warn = [];
+        if (US_ONLY && !b.ck) warn.push("Not yet checked.");
+        if (caution(b.fl)) warn.push("Our list for this book may be missing a few films.");
+        if (warn.length) btn.appendChild(el("span", "bcaution", warn.join(" ")));
         var seenLine = el("span", "bseen");
         seenLine.appendChild(document.createTextNode("We have watched "));
         seenLine.appendChild(el("b", null, num(b.seen)));
