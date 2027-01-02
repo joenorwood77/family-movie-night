@@ -579,7 +579,8 @@ var STUCK_FROM = [
   { name: "1001 Movies we have not watched",
     films: function(){ return FM.unwatched1001(); },
     line: function(n){ return "This chooses from the " + n.toLocaleString() + " films in the 1001 "
-      + "Movies books that we have not watched yet."; } }
+      + "Movies books that we have not watched, and that are not on our schedule or already "
+      + "picked by one of us."; } }
 ];
 var stuck = { from: 0, pool: null, shown: [], film: null, info: null, looking: false };
 
@@ -598,6 +599,24 @@ function sameFilm(f, results){
       && Math.abs(parseInt(r.y, 10) - y) <= 1;
   });
   return hits.filter(function(r){ return parseInt(r.y, 10) === y; })[0] || hits[0] || null;
+}
+
+/** Joe, 2027-01-02: never offer a film somebody has already selected, even one we cannot see yet.
+ *  This page can sit open for hours, so the picks are read again before choosing unless they were
+ *  read in the last 20 seconds. If they cannot be read, nothing is offered: a guess could be a
+ *  film that is taken. The server still refuses a taken film when a pick is saved. */
+var PICKS_FRESH = 20000;
+function tapStuck(){
+  if (LIVE.at && Date.now() - LIVE.at < PICKS_FRESH){ rollStuck(); return; }
+  var go = $("stuck-go");
+  go.disabled = true;
+  go.textContent = "Checking what is taken...";
+  refresh(function(okay){
+    drawStuck();                                             // puts the button back
+    if (okay){ rollStuck(); return; }
+    $("stuck-note").innerHTML = '<div class="banner stop">We could not check which films are '
+      + 'already taken, so nothing was chosen. Please try again.</div>';
+  });
 }
 
 function rollStuck(){
@@ -684,7 +703,7 @@ function drawStuck(){
   li.appendChild(box);
   ul.appendChild(li);
 }
-$("stuck-go").addEventListener("click", rollStuck);
+$("stuck-go").addEventListener("click", tapStuck);
 
 /* ---------- progress and the claimed list ---------- */
 function slotLabel(r){
@@ -750,18 +769,21 @@ function drawAll(){
     : "No films claimed yet for " + SEASON + ".";
 }
 
-function refresh(){
-  if (!CFG.endpoint) { render(); return; }
+function refresh(done){
+  done = done || function(){};
+  if (!CFG.endpoint) { render(); done(false); return; }
   fetch(CFG.endpoint + "?action=picks&season=" + encodeURIComponent(SEASON))
     .then(function(r){ return r.json(); })
     .then(function(d){
-      if (!d || !d.ok) return;
+      if (!d || !d.ok){ done(false); return; }
+      LIVE.at = Date.now();
       LIVE.rows = d.rows || [];
       LIVE.categories = d.categories || [];
       LIVE.owed = d.owed || {};
       render();
+      done(true);
     })
-    .catch(function(){ /* the page still works from what it already has */ });
+    .catch(function(){ done(false); /* the page still works from what it already has */ });
 }
 
 /* ---------- render ---------- */
