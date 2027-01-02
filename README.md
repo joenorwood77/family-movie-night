@@ -14,7 +14,7 @@ end-of-season awards.
 | Page | What it does |
 |---|---|
 | `index.html` | Submit your categories for the coming season. Checks each idea against every category we have already used, and against what the others have sent, without revealing whose. |
-| `picks.html` | Choose your films, change one later, and see everything already claimed this season. Also lists films we have all seen but never together. |
+| `picks.html` | Choose your films, change one later, and see everything already claimed this season. Also lists films we have all seen but never together, and has a button that picks a random film from the 1001 Movies books that we have not watched. |
 | `search.html` | Search any film and find out whether we have watched it, what we each rated it, and whether it is on the 1001 Movies list. Browse the whole history too. |
 | `schedule.html` | Every movie night on the calendar: who picked each film, holidays, cancelled weeks, and a different night for a stretch. |
 | `trivia.html` | A trivia board per film. Paste it in, star the good ones, keep notes. |

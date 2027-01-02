@@ -62,6 +62,9 @@ button.take{
 }
 button.take:disabled{opacity:.4; cursor:not-allowed}
 
+.stuckline{font-size:.95rem; color:var(--ink); margin:8px 0 4px}
+#stuck-hits .meta{color:var(--ink)}
+
 .banner{padding:13px 15px; border-radius:11px; font-size:.95rem; margin-top:14px;
   border:1px solid currentColor}
 .banner.ok{background:var(--ok-soft); color:var(--ok)}
@@ -131,6 +134,19 @@ footer a{color:var(--accent)}
     <p class="count" id="count"></p>
   </section>
 
+  <!-- STUCK? A random film. Joe, 2027-01-02: "when someone is stuck and not sure which movie to
+       nominate, it can randomize based on different things. The first one I want is to randomize
+       among all movies from the 1001 movies series that we have yet to watch."
+       To add another way to choose, add one entry to STUCK_FROM below. Nothing else changes. -->
+  <section class="card" id="c-stuck">
+    <h2>Stuck? Get a random movie</h2>
+    <div class="kinds" id="stuck-from" hidden></div>
+    <p class="stuckline" id="stuck-line"></p>
+    <button type="button" class="take" id="stuck-go">Pick a random movie</button>
+    <div id="stuck-note" role="status"></div>
+    <ul class="hits" id="stuck-hits"></ul>
+  </section>
+
   <section class="card" id="c-mine" hidden>
     <h2 id="mine-title">Your picks so far</h2>
     <div class="prog" id="prog"></div>
@@ -167,6 +183,7 @@ footer a{color:var(--accent)}
 <script src="themes.js"></script>
 <script src="movies.js"></script>
 <script src="extras.js"></script>
+<script src="thousand.js"></script>
 <script src="lib.js"></script>
 <script>
 (function(){
@@ -356,7 +373,7 @@ function drawHits(results){
       : (state.changing ? "Swap to this one" : "Pick this one"));
     take.type = "button";
     take.disabled = blocked || !CFG.endpoint || !DATA_OK;
-    take.addEventListener("click", function(){ submit(r, take); });
+    take.addEventListener("click", function(){ fromStuck = false; submit(r, take); });
     box.appendChild(take);
 
     li.appendChild(box);
@@ -416,6 +433,7 @@ function cancelChange(){
 function dropPick(r){
   if (!confirmish("Remove " + r.title + " from your picks? You can add something else "
                   + "afterwards, and the old pick stays on the record.")) return;
+  fromStuck = false;
   send({
     kind: "pickchange",
     person: state.person,
@@ -437,8 +455,8 @@ function confirmish(msg){
  *  Apps Script cannot set an HTTP status, so the real result rides in the body as `ok`. */
 function send(payload, btn, okText){
   if (!CFG.endpoint){
-    $("note").innerHTML = '<div class="banner warn">Saving is not switched on yet, so nothing '
-      + 'was changed.</div>';
+    say('<div class="banner warn">Saving is not switched on yet, so nothing '
+      + 'was changed.</div>');
     return;
   }
   fetch(CFG.endpoint, {
@@ -453,18 +471,18 @@ function send(payload, btn, okText){
     if (!d || !d.ok){
       var err = String((d && d.error) || "");
       if (err.indexOf("Unknown kind") > -1){
-        $("note").innerHTML = '<div class="banner warn"><strong>Changing a pick is not switched '
+        say('<div class="banner warn"><strong>Changing a pick is not switched '
           + 'on yet.</strong> Joe has one setup step left. Nothing was changed, and trying again '
-          + 'will not help.</div>';
+          + 'will not help.</div>');
         return;
       }
       // A refusal the server made on purpose is not a breakage. Show its own words.
-      $("note").innerHTML = '<div class="banner warn">'
-        + (err || "That was not accepted. Nothing was changed.") + '</div>';
+      say('<div class="banner warn">'
+        + (err || "That was not accepted. Nothing was changed.") + '</div>');
       refresh();
       return;
     }
-    $("note").innerHTML = '<div class="banner ok"><strong>Done.</strong> ' + okText + '</div>';
+    say('<div class="banner ok"><strong>Done.</strong> ' + okText + '</div>');
     state.changing = null;
     state.kind = ""; state.theme = "";
     $("q").value = "";
@@ -475,9 +493,17 @@ function send(payload, btn, okText){
   })
   .catch(function(){
     if (btn){ btn.textContent = "Pick this one"; btn.disabled = false; }
-    $("note").innerHTML = '<div class="banner stop">That did not send, so nothing was changed. '
-      + 'Please check your signal and try again.</div>';
+    say('<div class="banner stop">That did not send, so nothing was changed. '
+      + 'Please check your signal and try again.</div>');
   });
+}
+
+/** Every answer about saving a pick. A film taken from the random card is answered there as well,
+ *  because that card is further down the page than the search box. */
+var fromStuck = false;
+function say(html){
+  $("note").innerHTML = html;
+  $("stuck-note").innerHTML = fromStuck ? html : "";
 }
 
 function submit(r, btn){
@@ -509,7 +535,7 @@ function submit(r, btn){
       title: r.t,
       year: r.y,
       tmdb_id: r.id,
-      imdb_id: "",
+      imdb_id: r.tt || "",
       notes: ""
     }]
   };
@@ -523,16 +549,16 @@ function submit(r, btn){
   .then(function(d){
     if (!d || !d.ok){
       // A refusal the server made on purpose is not a breakage. Show its own words.
-      $("note").innerHTML = '<div class="banner warn">'
-        + ((d && d.error) || "That pick was not accepted. Nothing was saved.") + '</div>';
+      say('<div class="banner warn">'
+        + ((d && d.error) || "That pick was not accepted. Nothing was saved.") + '</div>');
       btn.textContent = "Pick this one";
       btn.disabled = false;
       refresh();
       return;
     }
-    $("note").innerHTML = '<div class="banner ok"><strong>Saved.</strong> ' + r.t
+    say('<div class="banner ok"><strong>Saved.</strong> ' + r.t
       + (r.y ? " (" + r.y + ")" : "") + " is yours for "
-      + (state.kind === "Dealer's Choice" ? state.theme : state.kind) + ".</div>";
+      + (state.kind === "Dealer's Choice" ? state.theme : state.kind) + ".</div>");
     $("q").value = "";
     $("hits").textContent = "";
     $("count").textContent = "";
@@ -541,12 +567,124 @@ function submit(r, btn){
     refresh();
   })
   .catch(function(){
-    $("note").innerHTML = '<div class="banner stop">That did not send, so nothing was saved. '
-      + 'Please check your signal and try again.</div>';
+    say('<div class="banner stop">That did not send, so nothing was saved. '
+      + 'Please check your signal and try again.</div>');
     btn.textContent = "Pick this one";
     btn.disabled = false;
   });
 }
+
+/* ---------- stuck? a random film ---------- */
+var STUCK_FROM = [
+  { name: "1001 Movies we have not watched",
+    films: function(){ return FM.unwatched1001(); },
+    line: function(n){ return "This chooses from the " + n.toLocaleString() + " films in the 1001 "
+      + "Movies books that we have not watched yet."; } }
+];
+var stuck = { from: 0, pool: null, shown: [], film: null, info: null, looking: false };
+
+function stuckPool(){
+  if (!stuck.pool) stuck.pool = STUCK_FROM[stuck.from].films();
+  // Claimed this season comes off too, and that list changes while the page is open.
+  return stuck.pool.filter(function(f){ return !claimedBy(f.t, f.y); });
+}
+
+/** The same film in the movie database, for its poster and story. Same name AND same year, or
+ *  nothing: a wrong poster is worse than none. */
+function sameFilm(f, results){
+  var names = [f.t, f.o].filter(Boolean).map(FM.noart), y = parseInt(f.y, 10);
+  var hits = results.filter(function(r){
+    return (names.indexOf(FM.noart(r.t)) > -1 || (r.orig && names.indexOf(FM.noart(r.orig)) > -1))
+      && Math.abs(parseInt(r.y, 10) - y) <= 1;
+  });
+  return hits.filter(function(r){ return parseInt(r.y, 10) === y; })[0] || hits[0] || null;
+}
+
+function rollStuck(){
+  var pool = stuckPool();
+  if (!pool.length) return;
+  // Nothing comes up twice until every film has had its turn.
+  var fresh = pool.filter(function(f){ return stuck.shown.indexOf(f) < 0; });
+  if (!fresh.length){ stuck.shown = []; fresh = pool; }
+  var f = fresh[Math.floor(Math.random() * fresh.length)];
+  stuck.shown.push(f);
+  stuck.film = f; stuck.info = null; stuck.looking = true;
+  $("stuck-note").textContent = "";
+  drawStuck();
+  FM.tmdb(f.t, function(st, results){
+    if (st === "searching" || stuck.film !== f) return;      // they have already moved on
+    stuck.looking = false;
+    stuck.info = sameFilm(f, results);
+    drawStuck();
+  });
+}
+
+function drawStuck(){
+  var go = $("stuck-go"), ul = $("stuck-hits"), f = stuck.film;
+  ul.textContent = "";
+  if (!DATA_OK || !FM.k1001Ok){
+    $("stuck-line").textContent = "The film list did not load, so this cannot choose one. "
+      + "Reloading usually fixes it.";
+    go.disabled = true;
+    return;
+  }
+  var n = stuckPool().length;
+  $("stuck-line").textContent = n ? STUCK_FROM[stuck.from].line(n) : "There are none left to choose.";
+  go.disabled = !n;
+  go.textContent = f ? "Try another one" : "Pick a random movie";
+
+  var from = $("stuck-from");
+  from.hidden = STUCK_FROM.length < 2;                       // one way to choose needs no menu
+  from.textContent = "";
+  if (!from.hidden) STUCK_FROM.forEach(function(s, i){
+    var b = el("button", null, s.name);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(i === stuck.from));
+    b.addEventListener("click", function(){
+      stuck = { from: i, pool: null, shown: [], film: null, info: null, looking: false };
+      drawStuck();
+    });
+    from.appendChild(b);
+  });
+  if (!f) return;
+
+  var info = stuck.info || {}, li = el("li"), box = el("div");
+  li.appendChild(FM.poster(info));
+  var h = el("p", "ttl", f.t);
+  h.appendChild(el("span", "yr", "  " + f.y));
+  box.appendChild(h);
+  if (f.o) box.appendChild(el("p", "orig", f.o));
+  if (info.overview) box.appendChild(el("p", "meta", info.overview
+    + (info.overview.length >= 300 ? "..." : "")));
+  else if (stuck.looking) box.appendChild(el("p", "meta", "Looking up the story..."));
+  box.appendChild(FM.letterboxd(f.t, f.y));
+
+  var mine = claimedBy(f.t, f.y);
+  if (mine){
+    box.appendChild(el("p", "meta", (mine.person === state.person ? "You have" : mine.person + " has")
+      + " claimed this for " + SEASON + "."));
+  } else if (!state.person || !(state.kind || state.changing)){
+    box.appendChild(el("p", "meta", "Like it? Choose " + (state.person ? "" : "your name and ")
+      + "what kind of pick it is at the top of the page, then come back here to pick it."));
+  } else {
+    var label = state.changing ? "Swap to this one" : "Pick this one for "
+      + (state.kind === "Dealer's Choice" ? state.theme : state.kind);
+    var take = el("button", "take", label);
+    take.type = "button";
+    take.disabled = stuck.looking || !CFG.endpoint;
+    take.addEventListener("click", function(){
+      fromStuck = true;
+      submit({ t: f.t, y: f.y, id: info.id || "", tt: f.i || "" }, take);
+    });
+    box.appendChild(take);
+    if (state.kind === "Dealer's Choice" && !state.changing){
+      box.appendChild(el("p", "meta", "This is a random film, so check that it fits the category."));
+    }
+  }
+  li.appendChild(box);
+  ul.appendChild(li);
+}
+$("stuck-go").addEventListener("click", rollStuck);
 
 /* ---------- progress and the claimed list ---------- */
 function slotLabel(r){
@@ -655,6 +793,7 @@ function render(){
   }
   drawMine();
   drawAll();
+  drawStuck();
 }
 
 render();

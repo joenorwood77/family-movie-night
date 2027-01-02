@@ -1981,6 +1981,22 @@ window.FM = (function () {
     return any;
   }
 
+  /** The films in the official US books that we have not watched: what the "stuck" button on the
+   *  picks page draws from (Joe, 2027-01-02). A film somebody already chose but we have not got
+   *  to yet is left out too, because it cannot be picked again. Both directions of the one
+   *  matcher are asked, so a film whose title differs between the two lists is still caught. */
+  function unwatched1001() {
+    if (!kOk || !dataOk) return [];
+    var ours = new Set();
+    MOVIES.forEach(function (m) {
+      var r = on1001(m.t, m.y, m.tt);
+      if (r && r.film) ours.add(r.film);
+    });
+    return (K.films || []).filter(function (f) {
+      return f.u && !ours.has(f) && !lookup(f.t, f.y).exact;
+    });
+  }
+
   /** How many of the family's own films are on the list, for the progress line. */
   function k1001Progress(films) {
     var list = films || MOVIES, on = 0, never = 0;
@@ -2348,6 +2364,7 @@ window.FM = (function () {
   return {
     MOVIES: MOVIES, IMG: IMG, dataOk: dataOk, requireData: requireData,
     K1001: K, k1001Ok: kOk, on1001: on1001, badge1001: badge1001,
+    unwatched1001: unwatched1001,
     k1001Progress: k1001Progress, k1001Scope: k1001Scope,
     k1001Books: k1001Books, k1001Line: k1001Line, k1001EveryConfirmed: k1001EveryConfirmed,
     STATUS_WORD: STATUS_WORD, STATUS_KEY: STATUS_KEY,
